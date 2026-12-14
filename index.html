@@ -40,9 +40,29 @@ button.editCoord{background:var(--g);color:#3e2b16}a.alt{background:#f0e8ec;colo
 </div></main>
 
 <div class="adminbar" style="max-width:1200px;margin:0 auto 12px;padding:0 14px;display:flex;gap:8px;flex-wrap:wrap">
+<button id="addSchoolBtn" type="button" style="background:#1d6b45">+ Input Sekolah Baru</button>
 <button id="exportData" type="button">Ekspor Data Hasil Edit (JSON)</button>
 <label class="btn alt" for="importData" style="cursor:pointer">Impor Data JSON</label><input id="importData" type="file" accept=".json,application/json" hidden>
-<span id="saveNote" style="font-size:12px;color:#746d73;align-self:center">Edit tersimpan pada browser ini; ekspor JSON untuk memindahkan hasil edit.</span>
+<span id="saveNote" style="font-size:12px;color:#746d73;align-self:center">Data input/edit tersimpan pada browser ini; ekspor JSON untuk memindahkan data ke perangkat lain.</span>
+</div>
+<div id="addSchoolModal" style="display:none;position:fixed;inset:0;background:#0009;z-index:2100;align-items:center;justify-content:center;padding:16px;overflow:auto">
+ <div style="background:white;border-radius:14px;padding:20px;width:min(620px,100%);max-height:94vh;overflow:auto;box-shadow:0 15px 50px #0004">
+  <h2 style="margin:0 0 6px;color:#641f35">Input Sekolah Baru</h2>
+  <p style="font-size:12px;color:#746d73;margin:0 0 14px">Isi data sekolah dan titik koordinat lokasi. Sekolah akan langsung ditambahkan ke daftar dan peta.</p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+   <label style="font-size:12px">Nama Sekolah *<input id="newName" required placeholder="Nama sekolah" style="display:block;width:100%;margin-top:5px"></label>
+   <label style="font-size:12px">NPSN (jika tersedia)<input id="newNpsn" placeholder="NPSN" style="display:block;width:100%;margin-top:5px"></label>
+   <label style="font-size:12px">Jenjang<select id="newForm" style="display:block;width:100%;margin-top:5px"><option value="SMA">SMA</option><option value="SMK">SMK</option></select></label>
+   <label style="font-size:12px">Kabupaten/Kota<select id="newRegion" style="display:block;width:100%;margin-top:5px"><option value="">Pilih wilayah</option><option>Buton</option><option>Buton Utara</option><option>Buton Selatan</option><option>Buton Tengah</option><option>Kota Baubau</option><option>Wakatobi</option></select></label>
+   <label style="font-size:12px">Kecamatan<input id="newDistrict" placeholder="Nama kecamatan" style="display:block;width:100%;margin-top:5px"></label>
+   <label style="font-size:12px">Desa/Kelurahan<input id="newVillage" placeholder="Nama desa/kelurahan" style="display:block;width:100%;margin-top:5px"></label>
+   <label style="font-size:12px;grid-column:1/-1">Alamat lengkap<input id="newAddress" placeholder="Alamat sekolah" style="display:block;width:100%;margin-top:5px"></label>
+   <label style="font-size:12px">Latitude *<input id="newLat" type="number" step="any" placeholder="Contoh: -5.123456" style="display:block;width:100%;margin-top:5px"></label>
+   <label style="font-size:12px">Longitude *<input id="newLng" type="number" step="any" placeholder="Contoh: 122.123456" style="display:block;width:100%;margin-top:5px"></label>
+  </div>
+  <p style="font-size:11px;color:#746d73;margin:10px 0 0">Cara memperoleh koordinat: buka Google Maps, tekan/tahan atau klik kanan pada lokasi sekolah, lalu salin angka latitude dan longitude.</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px"><button id="cancelAddSchool" type="button" class="alt">Batal</button><button id="saveNewSchool" type="button" style="background:#1d6b45">Simpan Sekolah</button></div>
+ </div>
 </div>
 <div id="editModal" style="display:none;position:fixed;inset:0;background:#0008;z-index:2000;align-items:center;justify-content:center;padding:16px">
  <div style="background:white;border-radius:14px;padding:20px;width:min(460px,100%);box-shadow:0 15px 50px #0004">
@@ -61,6 +81,8 @@ if(totalEl)totalEl.textContent=schools.length;
 if(mappedEl)mappedEl.textContent=schools.filter(s=>s.lat!==null&&s.lng!==null&&Number.isFinite(Number(s.lat))&&Number.isFinite(Number(s.lng))).length;
 const STORAGE_KEY='roadmaps_sma_umbuton_edits_v1';
 try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');schools.forEach(s=>{if(saved[s.npsn])Object.assign(s,saved[s.npsn]);});}catch(e){}
+const CUSTOM_KEY='roadmaps_sma_umbuton_custom_schools_v1';
+try{const custom=JSON.parse(localStorage.getItem(CUSTOM_KEY)||'[]');if(Array.isArray(custom))custom.forEach(x=>{if(x&&x.npsn&&!schools.some(s=>String(s.npsn)===String(x.npsn)))schools.push(x);});}catch(e){}
 const map=L.map('map').setView([-5.55,122.9],8);
 L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',{maxZoom:19,subdomains:'abc',attribution:'&copy; OpenStreetMap contributors, HOT'}).addTo(map);
 let markerLayer=L.layerGroup().addTo(map),markers=[];
@@ -103,7 +125,9 @@ function openRouteFromMe(s){
 function googleSearch(s){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([s.name,s.address,s.district,s.region,'Indonesia'].filter(Boolean).join(', '));}
 function mapsUrl(s){return s.lat!==null&&s.lng!==null?'https://www.google.com/maps/dir/?api=1&destination='+s.lat+','+s.lng:(s.maps||googleSearch(s));}
 function norm(v){return String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');}
+function updateStats(){totalEl.textContent=schools.length;mappedEl.textContent=schools.filter(s=>s.lat!==null&&s.lng!==null&&Number.isFinite(Number(s.lat))&&Number.isFinite(Number(s.lng))).length;}
 function render(){
+ updateStats();
  const term=norm(q.value),area=norm(region.value),status=coord.value;
  const arr=schools.filter(s=>(!area||norm(s.region)===area)&&[s.name,s.npsn,s.address,s.village,s.district,s.region].map(norm).join(' ').includes(term)&&(!status||(status==='mapped'?s.lat!==null:status==='missing'?s.lat===null:status==='verified'?norm(s.coordStatus).includes('resmi'):norm(s.coordStatus).includes('verifikasi'))));
  count.textContent=arr.length;list.innerHTML='';
@@ -122,6 +146,31 @@ function render(){
   list.appendChild(el);
  });
 }
+
+const addSchoolModal=document.getElementById('addSchoolModal');
+document.getElementById('addSchoolBtn').onclick=()=>{addSchoolModal.style.display='flex';};
+document.getElementById('cancelAddSchool').onclick=()=>{addSchoolModal.style.display='none';};
+document.getElementById('saveNewSchool').onclick=()=>{
+ const name=document.getElementById('newName').value.trim();
+ const npsnInput=document.getElementById('newNpsn').value.trim();
+ const regionValue=document.getElementById('newRegion').value;
+ const latRaw=document.getElementById('newLat').value,lngRaw=document.getElementById('newLng').value;
+ const lat=Number(latRaw),lng=Number(lngRaw);
+ if(!name||!regionValue||latRaw===''||lngRaw===''){alert('Nama sekolah, kabupaten/kota, Latitude, dan Longitude wajib diisi.');return;}
+ if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat < -90||lat > 90||lng < -180||lng > 180){alert('Koordinat tidak valid. Latitude harus -90 s.d. 90 dan Longitude -180 s.d. 180.');return;}
+ let id=npsnInput||('MANUAL-'+Date.now());
+ if(schools.some(x=>String(x.npsn||'').toLowerCase()===id.toLowerCase())){alert('NPSN/kode tersebut sudah terdaftar. Periksa kembali data sekolah.');return;}
+ const school={no:String(schools.length+1),npsn:id,name,form:document.getElementById('newForm').value,status:'NEGERI',address:document.getElementById('newAddress').value.trim(),village:document.getElementById('newVillage').value.trim(),district:document.getElementById('newDistrict').value.trim(),region:regionValue,lat,lng,coordStatus:'Koordinat input manual – perlu verifikasi',coordSource:'Input manual melalui aplikasi ROAD MAPS',maps:'https://www.google.com/maps/search/?api=1&query='+lat+','+lng,sourceNote:npsnInput?'NPSN diinput pengguna.':'Kode internal otomatis; NPSN belum tersedia.'};
+ schools.push(school);
+ const custom=schools.filter(x=>String(x.npsn||'').startsWith('MANUAL-')||x.sourceNote&&String(x.sourceNote).includes('diinput pengguna'));
+ localStorage.setItem(CUSTOM_KEY,JSON.stringify(custom));
+ addSchoolModal.style.display='none';
+ ['newName','newNpsn','newDistrict','newVillage','newAddress','newLat','newLng'].forEach(id=>document.getElementById(id).value='');
+ document.getElementById('newRegion').value='';document.getElementById('newForm').value='SMA';
+ rebuildMarkers();render();
+ map.setView([lat,lng],15);const marker=markers.find(m=>m.school===school);if(marker)marker.openPopup();
+ document.getElementById('saveNote').textContent='Sekolah baru tersimpan pada browser/perangkat ini. Ekspor JSON sebagai cadangan dan untuk memindahkan data.';
+};
 
 let editingSchool=null;
 const modal=document.getElementById('editModal');
@@ -146,10 +195,12 @@ document.getElementById('importData').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  try{const payload=JSON.parse(await file.text()),incoming=payload.schools||payload;
  if(!Array.isArray(incoming))throw new Error('Format JSON tidak sesuai');
- const byId=new Map(incoming.map(x=>[String(x.npsn),x]));
- schools.forEach(x=>{const v=byId.get(String(x.npsn));if(v&&v.lat!==undefined&&v.lng!==undefined){x.lat=v.lat;x.lng=v.lng;x.coordStatus=v.coordStatus||'Koordinat diimpor';x.coordSource=v.coordSource||'Impor JSON';}});
+ const byId=new Map(incoming.filter(x=>x&&x.npsn).map(x=>[String(x.npsn),x]));
+ schools.forEach(x=>{const v=byId.get(String(x.npsn));if(v){Object.assign(x,v);}});
+ incoming.forEach(v=>{if(v&&v.npsn&&!schools.some(x=>String(x.npsn)===String(v.npsn)))schools.push(v);});
  const saved={};schools.forEach(x=>{if(x.npsn)saved[x.npsn]={lat:x.lat,lng:x.lng,coordStatus:x.coordStatus,coordSource:x.coordSource};});
- localStorage.setItem(STORAGE_KEY,JSON.stringify(saved));rebuildMarkers();render();alert('Data koordinat berhasil diimpor pada perangkat ini.');
+ const custom=schools.filter(x=>String(x.npsn||'').startsWith('MANUAL-')||x.sourceNote&&String(x.sourceNote).includes('diinput pengguna'));
+ localStorage.setItem(STORAGE_KEY,JSON.stringify(saved));localStorage.setItem(CUSTOM_KEY,JSON.stringify(custom));rebuildMarkers();render();alert('Data berhasil diimpor, termasuk sekolah tambahan.');
  }catch(err){alert('Gagal mengimpor: '+err.message);}e.target.value='';
 };
 
