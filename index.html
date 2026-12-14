@@ -83,6 +83,9 @@ const STORAGE_KEY='roadmaps_sma_umbuton_edits_v1';
 try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');schools.forEach(s=>{if(saved[s.npsn])Object.assign(s,saved[s.npsn]);});}catch(e){}
 const CUSTOM_KEY='roadmaps_sma_umbuton_custom_schools_v1';
 try{const custom=JSON.parse(localStorage.getItem(CUSTOM_KEY)||'[]');if(Array.isArray(custom))custom.forEach(x=>{if(x&&x.npsn&&!schools.some(s=>String(s.npsn)===String(x.npsn)))schools.push(x);});}catch(e){}
+// Daftar sekolah yang dihapus disimpan sebagai penanda agar tidak muncul kembali saat halaman dimuat ulang.
+const DELETED_KEY='roadmaps_sma_umbuton_deleted_schools_v1';
+try{const deleted=JSON.parse(localStorage.getItem(DELETED_KEY)||'[]');if(Array.isArray(deleted)&&deleted.length){for(let i=schools.length-1;i>=0;i--){if(deleted.includes(String(schools[i].npsn)))schools.splice(i,1);}}}catch(e){}
 const map=L.map('map').setView([-5.55,122.9],8);
 L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',{maxZoom:19,subdomains:'abc',attribution:'&copy; OpenStreetMap contributors, HOT'}).addTo(map);
 let markerLayer=L.layerGroup().addTo(map),markers=[];
@@ -126,6 +129,20 @@ function googleSearch(s){return 'https://www.google.com/maps/search/?api=1&query
 function mapsUrl(s){return s.lat!==null&&s.lng!==null?'https://www.google.com/maps/dir/?api=1&destination='+s.lat+','+s.lng:(s.maps||googleSearch(s));}
 function norm(v){return String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');}
 function updateStats(){totalEl.textContent=schools.length;mappedEl.textContent=schools.filter(s=>s.lat!==null&&s.lng!==null&&Number.isFinite(Number(s.lat))&&Number.isFinite(Number(s.lng))).length;}
+function deleteSchool(s){
+ const label=s.name+(s.npsn?' (NPSN/kode: '+s.npsn+')':'');
+ if(!confirm('Hapus sekolah berikut dari daftar aplikasi?\n\n'+label+'\n\nTindakan ini berlaku pada browser/perangkat ini.'))return;
+ const deleted=JSON.parse(localStorage.getItem(DELETED_KEY)||'[]');
+ if(!deleted.includes(String(s.npsn)))deleted.push(String(s.npsn));
+ localStorage.setItem(DELETED_KEY,JSON.stringify(deleted));
+ const idx=schools.indexOf(s);if(idx>=0)schools.splice(idx,1);
+ const custom=schools.filter(x=>String(x.npsn||'').startsWith('MANUAL-')||x.sourceNote&&String(x.sourceNote).includes('diinput pengguna'));
+ localStorage.setItem(CUSTOM_KEY,JSON.stringify(custom));
+ const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');delete saved[s.npsn];localStorage.setItem(STORAGE_KEY,JSON.stringify(saved));
+ rebuildMarkers();render();
+ document.getElementById('saveNote').textContent='Sekolah telah dihapus dari daftar pada browser/perangkat ini.';
+}
+
 function render(){
  updateStats();
  const term=norm(q.value),area=norm(region.value),status=coord.value;
@@ -135,13 +152,14 @@ function render(){
  arr.forEach(s=>{
   const el=document.createElement('article');el.className='school';
   const cls=s.lat===null?'miss':String(s.coordStatus||'').toLowerCase().includes('verifikasi')?'warn':'';
-  el.innerHTML='<h3>'+s.name+'</h3><div class="meta">NPSN: '+(s.npsn||'—')+' · '+s.form+' '+s.status+(String(s.npsn||'').startsWith('BU-')?' · Kode internal (NPSN belum tersedia)':'')+'<br>'+[s.address,s.village,s.district,s.region].filter(Boolean).join(', ')+'</div><span class="tag '+cls+'">'+(s.coordStatus||'Status koordinat belum diisi')+'</span><div class="actions"><button type="button" class="showMap">Tampilkan di peta</button><button type="button" class="editCoord">Edit Koordinat</button><button type="button" class="routeFromMe" style="background:#286b91">Rute dari Lokasi Saya</button><a class="btn alt" target="_blank" rel="noopener">Google Maps</a></div>';
+  el.innerHTML='<h3>'+s.name+'</h3><div class="meta">NPSN: '+(s.npsn||'—')+' · '+s.form+' '+s.status+(String(s.npsn||'').startsWith('BU-')?' · Kode internal (NPSN belum tersedia)':'')+'<br>'+[s.address,s.village,s.district,s.region].filter(Boolean).join(', ')+'</div><span class="tag '+cls+'">'+(s.coordStatus||'Status koordinat belum diisi')+'</span><div class="actions"><button type="button" class="showMap">Tampilkan di peta</button><button type="button" class="editCoord">Edit Koordinat</button><button type="button" class="deleteSchool" style="background:#a52b35">Hapus</button><button type="button" class="routeFromMe" style="background:#286b91">Rute dari Lokasi Saya</button><a class="btn alt" target="_blank" rel="noopener">Google Maps</a></div>';
   el.querySelector('a').href=mapsUrl(s);
   el.querySelector('.showMap').onclick=()=>{
    if(s.lat!==null&&s.lng!==null){map.setView([s.lat,s.lng],15);const marker=markers.find(m=>m.school===s);if(marker)marker.openPopup();}
    else{window.open(googleSearch(s),'_blank','noopener');}
   };
   el.querySelector('.editCoord').onclick=()=>openEditor(s);
+  el.querySelector('.deleteSchool').onclick=()=>deleteSchool(s);
   el.querySelector('.routeFromMe').onclick=()=>openRouteFromMe(s);
   list.appendChild(el);
  });
